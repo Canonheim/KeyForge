@@ -8,7 +8,10 @@ import queue
 import sys
 import traceback
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+if getattr(sys, "frozen", False):          # running as KeyForge.exe
+    HERE = os.path.dirname(os.path.abspath(sys.executable))
+else:
+    HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 from keyforge import config as C, winapi  # noqa: E402

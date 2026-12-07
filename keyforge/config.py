@@ -29,7 +29,13 @@ import json
 import os
 import tempfile
 
-APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+import sys
+
+# The KeyForge folder: beside KeyForge.exe when built, else the folder above this package.
+if getattr(sys, "frozen", False):
+    APP_DIR = os.path.dirname(os.path.abspath(sys.executable))
+else:
+    APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG_PATH = os.path.join(APP_DIR, "profiles.json")
 
 LAYOUTS = [("full", "Full size (with numpad)"), ("tkl", "Tenkeyless (no numpad)"), ("60", "60% (no F-row / arrows)")]

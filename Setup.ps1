@@ -1,5 +1,5 @@
 # KeyForge setup for a new PC. Run Setup.bat (it calls this).
-#   1. checks Python 3.10+ is installed
+#   1. uses KeyForge.exe if it's here (no Python needed); otherwise checks Python 3.10+ is installed
 #   2. installs the Interception keyboard driver (asks for admin; needs ONE reboot after)
 #   3. puts a KeyForge shortcut, with its icon, on the desktop
 # Safe to run again: it skips whatever is already done.
@@ -11,13 +11,15 @@ function Say($text, $colour = "Gray") { Write-Host $text -ForegroundColor $colou
 
 Say "`nKeyForge setup`n" Cyan
 
-# --- 1. Python -------------------------------------------------------------------------
+# --- 1. KeyForge.exe, or Python ---------------------------------------------------------
+$exe = Join-Path $here "KeyForge.exe"
 $py = $null
+if (Test-Path $exe) { Say "Program: $exe" Green } else {
 foreach ($cand in @("py", "python")) {
     $cmd = Get-Command $cand -ErrorAction SilentlyContinue
     if ($cmd) {
-        $exe = & $cand -c "import sys; print(sys.executable if sys.version_info >= (3, 10) else '')" 2>$null
-        if ($exe) { $py = $exe.Trim(); break }
+        $found = & $cand -c "import sys; print(sys.executable if sys.version_info >= (3, 10) else '')" 2>$null
+        if ($found) { $py = $found.Trim(); break }
     }
 }
 if (-not $py) {
@@ -27,6 +29,7 @@ if (-not $py) {
 }
 $pyw = Join-Path (Split-Path $py) "pythonw.exe"
 Say "Python:  $py" Green
+}
 
 # --- 2. Interception driver --------------------------------------------------------------
 $driverOn = $false
@@ -50,8 +53,13 @@ if ($driverOn) {
 $desk = [Environment]::GetFolderPath("Desktop")
 $lnk = Join-Path $desk "KeyForge.lnk"
 $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
-$s.TargetPath = $pyw
-$s.Arguments = "`"$here\KeyForge.pyw`""
+if (Test-Path $exe) {
+    $s.TargetPath = $exe
+    $s.Arguments = ""
+} else {
+    $s.TargetPath = $pyw
+    $s.Arguments = "`"$here\KeyForge.pyw`""
+}
 $s.WorkingDirectory = $here
 $s.IconLocation = "$here\assets\keyforge.ico,0"
 $s.Description = "KeyForge - keyboard macros and remaps"

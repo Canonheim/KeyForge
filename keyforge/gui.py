@@ -1463,9 +1463,12 @@ class App:
         import winreg
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
             if self.autostart.get():
-                pyw = sys.executable.replace("python.exe", "pythonw.exe")
-                script = os.path.join(C.APP_DIR, "KeyForge.pyw")
-                winreg.SetValueEx(k, "KeyForge", 0, winreg.REG_SZ, f'"{pyw}" "{script}" --tray')
+                if getattr(sys, "frozen", False):     # KeyForge.exe
+                    cmd = f'"{sys.executable}" --tray'
+                else:
+                    pyw = sys.executable.replace("python.exe", "pythonw.exe")
+                    cmd = f'"{pyw}" "{os.path.join(C.APP_DIR, "KeyForge.pyw")}" --tray'
+                winreg.SetValueEx(k, "KeyForge", 0, winreg.REG_SZ, cmd)
             else:
                 try:
                     winreg.DeleteValue(k, "KeyForge")

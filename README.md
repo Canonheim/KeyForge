@@ -11,6 +11,9 @@ A kernel-level key remapping and macro tool for **any keyboard**, in the vein of
 
 Your bindings live in `profiles.json`, which isn't in the repo. To carry them over, copy that file into the new PC's KeyForge folder. Screen brightness re-learns each monitor's "normal" on first run.
 
+## KeyForge.exe
+`build.ps1` builds **KeyForge.exe**, plus an `_internal` folder with Python built in, into this folder. Run `python -m pip install pyinstaller` first. Task Manager then shows the app as "KeyForge" with its icon instead of "Python", and a PC with the exe doesn't need Python at all. Setup.bat, Start KeyForge.bat and "Start with Windows" use the exe whenever it's there. The exe isn't committed (it's about 24 MB); build it, or copy the exe plus `_internal` from another PC. Quit KeyForge before rebuilding.
+
 ## How it works
 - The **Interception** driver (oblitum, v1.0.1, signed) is a filter that sits under Windows' keyboard class driver.
 - KeyForge reads every keystroke from it before Windows does. It applies the active profile to the keyboards you chose and leaves the rest untouched. Remapped keys and macro keys are sent back in as hardware input, so games see them as real keypresses.

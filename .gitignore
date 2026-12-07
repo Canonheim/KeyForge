@@ -8,3 +8,7 @@ keyforge.log
 __pycache__/
 *.pyc
 driver/install_log.txt
+# built by build.ps1 (rebuild on each PC)
+build/
+_internal/
+KeyForge.exe

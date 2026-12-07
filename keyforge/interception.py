@@ -29,8 +29,8 @@ class InterceptionError(Exception):
 
 
 def _dll_path():
-    here = os.path.dirname(os.path.abspath(__file__))
-    return os.path.join(os.path.dirname(here), "driver", "interception.dll")
+    from .config import APP_DIR
+    return os.path.join(APP_DIR, "driver", "interception.dll")
 
 
 def driver_installed():
