@@ -4,7 +4,7 @@
 #   3. puts a KeyForge shortcut, with its icon, on the desktop
 # Safe to run again: it skips whatever is already done.
 
-$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Continue"   # handle failures ourselves with clear messages
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 function Say($text, $colour = "Gray") { Write-Host $text -ForegroundColor $colour }
@@ -18,7 +18,9 @@ if (Test-Path $exe) { Say "Program: $exe" Green } else {
 foreach ($cand in @("py", "python")) {
     $cmd = Get-Command $cand -ErrorAction SilentlyContinue
     if ($cmd) {
-        $found = & $cand -c "import sys; print(sys.executable if sys.version_info >= (3, 10) else '')" 2>$null
+        $found = $null
+        try { $found = & $cand -c "import sys; print(sys.executable if sys.version_info >= (3, 10) else '')" 2>$null } catch { }
+        if ($found -and -not (Test-Path ($found.Trim()))) { $found = $null }   # Store placeholder prints junk
         if ($found) { $py = $found.Trim(); break }
     }
 }
@@ -43,7 +45,9 @@ if ($driverOn) {
 } else {
     Say "Driver:  installing Interception (Windows will ask for admin - click Yes)..."
     $inst = Join-Path $here "driver\install-interception.exe"
-    $p = Start-Process $inst -ArgumentList "/install" -Verb RunAs -Wait -PassThru
+    $p = $null
+    try { $p = Start-Process $inst -ArgumentList "/install" -Verb RunAs -Wait -PassThru -ErrorAction Stop } catch { }
+    if (-not $p) { Say "The admin prompt was declined - the driver wasn't installed. Run Setup.bat again to retry." Red; exit 1 }
     if ($p.ExitCode -ne 0) { Say "The driver install didn't finish (exit $($p.ExitCode))." Red; exit 1 }
     Say "Driver:  installed - REBOOT once before KeyForge can see your keys" Yellow
     $needReboot = $true

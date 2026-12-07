@@ -14,6 +14,15 @@ Your bindings live in `profiles.json`, which isn't in the repo. To carry them ov
 ## KeyForge.exe
 `build.ps1` builds **KeyForge.exe**, plus an `_internal` folder with Python built in, into this folder. Run `python -m pip install pyinstaller` first. Task Manager then shows the app as "KeyForge" with its icon instead of "Python", and a PC with the exe doesn't need Python at all. Setup.bat, Start KeyForge.bat and "Start with Windows" use the exe whenever it's there. The exe isn't committed (it's about 24 MB); build it, or copy the exe plus `_internal` from another PC. Quit KeyForge before rebuilding.
 
+## Uninstall
+Click **Uninstall KeyForge...** in Settings, or double-click **Uninstall.bat**. It does the following:
+- quits KeyForge
+- puts every screen back to normal brightness
+- removes "Start with Windows" and the desktop shortcut
+- asks whether to remove the Interception driver too (admin prompt, then reboot)
+
+The KeyForge folder, with your bindings in `profiles.json`, is left for you to delete. `Uninstall.bat -DryRun` shows what it would do without changing anything, and `-KeepDriver` leaves the driver installed.
+
 ## How it works
 - The **Interception** driver (oblitum, v1.0.1, signed) is a filter that sits under Windows' keyboard class driver.
 - KeyForge reads every keystroke from it before Windows does. It applies the active profile to the keyboards you chose and leaves the rest untouched. Remapped keys and macro keys are sent back in as hardware input, so games see them as real keypresses.
@@ -38,7 +47,8 @@ Your bindings live in `profiles.json`, which isn't in the repo. To carry them ov
 - `keyforge.log`: engine start/stop and any errors (a key that errors is forwarded unchanged)
 - `driver/`: interception.dll, the installer, and the LGPL licence (free for non-commercial use)
 - `driver_check.py`: lists the keyboards the driver sees and echoes 10 s of keystrokes
-- `tests/`: engine tests with a fake driver (`python -m unittest discover -s tests`)
+- `tests/`: engine tests with a fake driver (`python -m unittest discover -s tests`); `build.ps1` runs them and won't build if any fail
+- `profiles.json.broken`: if `profiles.json` was ever unreadable (a bad hand edit), the bad copy is kept here and KeyForge starts with fresh settings
 
 ## Limits
 - **Fn**, and dedicated gaming keys (G1-G6, wheels), are handled inside the keyboard or sent through the maker's own channel, so Windows never sees them as keys and they can't be bound. Some media buttons are the same. **Pause** is left alone.

@@ -229,7 +229,7 @@ class EngineTests(unittest.TestCase):
 
     def test_bluetooth_and_interfaces_group(self):
         from keyforge import devices as D
-        self.assertEqual(D.key_of("HID\VID_2516&PID_003B&REV_1202&MI_02&Col03"), "VID_2516&PID_003B")
+        self.assertEqual(D.key_of(r"HID\VID_2516&PID_003B&REV_1202&MI_02&Col03"), "VID_2516&PID_003B")
         self.assertEqual(D.key_of(r"HID\{00001124-0000-1000-8000-00805f9b34fb}_VID&0002046d_PID&b35b&Col01"),
                          "VID_046D&PID_B35B")
 
@@ -306,6 +306,59 @@ class EngineTests(unittest.TestCase):
         self.assertTrue(cfg["lock"]["enabled"])
         self.assertEqual([s["keys"][-1] for s in cfg["shortcuts"]], ["Down", "Up", "0"])
 
+    def test_every_module_imports(self):
+        import importlib
+        for m in ("keyforge.gui", "keyforge.tray", "keyforge.brightness", "keyforge.devices",
+                  "keyforge.winapi", "keyforge.interception"):
+            importlib.import_module(m)
+
+    # ---- bug-sweep regressions
+    def test_combo_capture_waits_for_main_key(self):
+        e = make()
+        e.capture_next = "combo"              # armed BEFORE the modifiers go down, like the real dialog
+        self.assertFalse(press(e, "LCtrl"))   # modifiers pass through, capture stays armed
+        self.assertFalse(press(e, "RAlt"))
+        self.assertTrue(press(e, "Down"))
+        ev = []
+        while not e.events.empty():
+            ev.append(e.events.get())
+        self.assertIn(("capture", "Down", ["Ctrl", "Alt"]), ev)
+        self.assertFalse(e.capture_next)
+
+    def test_failed_action_passes_press_and_release(self):
+        e = make({"F9": {"type": "media", "action": "volume_up"}})
+        def boom(_a):
+            raise KeyError("bad action")
+        e.media = boom
+        self.assertFalse(press(e, "F9"))      # press forwarded...
+        self.assertFalse(release(e, "F9"))    # ...and so is its release: nothing stuck in Windows
+
+    def test_pause_doesnt_trigger_numlock_binding(self):
+        e = make({"NumLock": {"type": "disable"}})
+        self.assertFalse(e.handle(MK, 0x1D, 4))       # E1 half
+        self.assertFalse(e.handle(MK, 0x45, 0))       # the 0x45 half of Pause: left alone
+        self.assertFalse(e.handle(MK, 0x1D, 4 | 1))
+        self.assertFalse(e.handle(MK, 0x45, 1))
+        self.assertTrue(press(e, "NumLock"))          # a real NumLock still uses its binding
+        release(e, "NumLock")
+
+    def test_broken_profiles_file_falls_back(self):
+        d = tempfile.mkdtemp()
+        path = os.path.join(d, "profiles.json")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("{ this is not json")
+        cfg = C.load(path)
+        self.assertIn("_load_error", cfg)
+        self.assertTrue(os.path.exists(path + ".broken"))
+        self.assertNotIn("_load_error", C.load(path))   # the notice is never saved
+
+    def test_normalise_repairs_types(self):
+        cfg = C.normalise({"profiles": [None, {"name": "X", "layers": None}], "lock": "yes", "shortcuts": [1]})
+        self.assertEqual([p["name"] for p in cfg["profiles"]], ["X"])
+        self.assertEqual(cfg["profiles"][0]["layers"], {"base": {}, "shift": {}})
+        self.assertTrue(cfg["lock"]["enabled"])
+        self.assertEqual(cfg["shortcuts"], [])
+
     def test_combo_parse(self):
         self.assertEqual(K.parse_combo("lctrl + c"), ["LCtrl", "C"])
         with self.assertRaises(ValueError):
@@ -339,6 +392,12 @@ class BrightnessTests(unittest.TestCase):
         b.act("toggle"); self.assertEqual(b.state["scale"], 100)
         b.set_minimum(); b.act("toggle"); self.assertEqual(b.state["scale"], 100)
         b.act("toggle"); self.assertTrue(b.state["min_mode"])
+
+    def test_actions_dont_write_files_on_the_keyboard_thread(self):
+        b = self.make(scale=100)
+        b.act("down")
+        self.assertTrue(b._dirty)                      # the worker saves later
+        self.assertFalse(os.path.exists(b.path))
 
     def test_targets_keep_calibration(self):
         b = self.make(scale=60)

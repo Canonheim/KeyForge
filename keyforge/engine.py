@@ -117,6 +117,7 @@ class Engine:
         self.capture_next = False  # next key press is reported and swallowed
         self.locked = False        # keyboard lock (cat guard): every key blocked but the lock key
         self._lock_held = set()
+        self._pause_tail = set()   # (dev, is_release) waiting for the 0x45 half of Pause
         self.brightness = None     # keyforge.brightness.Brightness, set by the app
 
         # hooks so tests can stub side effects
@@ -321,8 +322,13 @@ class Engine:
                 return False                  # passed on, so Windows flips the Scroll Lock light too
             if self.locked and down:
                 return True                   # blocked; releases still pass so nothing sticks
-        if state & KEY_E1:
-            return False                      # Pause/Break's odd E1 sequence: leave alone
+        if state & KEY_E1:                    # Pause/Break's odd E1 sequence: leave alone,
+            if code == 0x1D:                  # including the plain 0x45 that follows (not NumLock)
+                self._pause_tail.add((dev, bool(state & KEY_UP)))
+            return False
+        if code == 0x45 and (dev, bool(state & KEY_UP)) in self._pause_tail:
+            self._pause_tail.discard((dev, bool(state & KEY_UP)))
+            return False
         name = K.name_of(code, state & KEY_E0)
         matched = self._matched(dev)
         if name is not None:
@@ -346,7 +352,7 @@ class Engine:
                 return self._repeat(dev, name, self.held[name])
 
             # --- fresh press ---
-            if self.capture_next:
+            if self.capture_next and not (self.capture_next == "combo" and name in K.GENERIC_MODS):
                 self.capture_next = False
                 self.held[name] = Entry(SWALLOW)
                 self._emit("capture", name, self._mods_held())
@@ -370,7 +376,12 @@ class Engine:
                 return False
             entry = Entry(binding.get("type"), binding)
             self.held[name] = entry
-            return self._press(dev, name, entry)
+            try:
+                return self._press(dev, name, entry)
+            except Exception:
+                log(f"action for {name} failed - key passed through instead:\n" + traceback.format_exc())
+                self.held[name] = Entry(PASS)     # press AND release now reach Windows together
+                return False
 
     def _mods_held(self):
         return sorted({K.GENERIC_MODS[k] for k in self.phys if k in K.GENERIC_MODS},

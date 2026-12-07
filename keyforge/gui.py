@@ -360,7 +360,7 @@ class ShortcutEditDialog(tk.Toplevel):
         self.transient(app.root)
         self.grab_set()
         self.bind("<Escape>", lambda ev: self.destroy())
-        self.bind("<Destroy>", lambda ev: setattr(app, "shortcut_capture", None) if ev.widget is self else None)
+        self.bind("<Destroy>", lambda ev: app.cancel_capture() if ev.widget is self else None)
 
     def _type(self):
         return {v: k for k, v in SHORTCUT_ACTIONS}[self.type_box.get()]
@@ -393,7 +393,7 @@ class ShortcutEditDialog(tk.Toplevel):
             return
         self.app.shortcut_capture = self
         self.app.capture_target = "shortcut"
-        self.app.engine.capture_next = True
+        self.app.engine.capture_next = "combo"    # modifiers pass; the first normal key ends it
         self.err.configure(text="Hold the modifiers and press the key...", fg=ACCENT)
 
     def captured(self, name, mods):
@@ -567,6 +567,7 @@ class App:
         self.root = root
         self.brightness = brightness
         self.shortcut_capture = None
+        self._dialogs = {}
         self.banner = None
         self._led_synced = False
         self.osd_win = None
@@ -610,6 +611,11 @@ class App:
         self.active_lbl.configure(text="Active: " + cfg["profiles"][engine.profile_index]["name"])
         self.refresh_keyboard_summary()
         self._lookup_names()
+        root.report_callback_exception = self._report_error
+        err = cfg.pop("_load_error", None)
+        if err:
+            root.after(800, lambda: messagebox.showwarning("KeyForge", err + "\n\nKeyForge started with fresh settings.",
+                                                           parent=root))
         root.after(30, self._poll)
         root.after(500, self._poll_show_flag)
         root.after(1500, self._sync_lock_led)
@@ -699,7 +705,7 @@ class App:
 
         # settings
         label(left, "SETTINGS", muted=True, font=FONT_S).pack(fill="x", padx=12, pady=(12, 4))
-        btn(left, "Choose keyboards...", lambda: KeyboardDialog(self),
+        btn(left, "Choose keyboards...", lambda: self._single(KeyboardDialog),
             tip_text="Pick which keyboards KeyForge changes: every keyboard, or only the ones you tick."
             ).pack(fill="x", padx=12, pady=(0, 2))
         self.kb_lbl = label(left, "", muted=True, font=FONT_S, wraplength=226)
@@ -721,7 +727,7 @@ class App:
             "again. The mouse keeps working, and the tray icon has 'Unlock keyboard'.").pack(fill="x", padx=12, pady=2)
         srow = tk.Frame(left, bg=PANEL)
         srow.pack(fill="x", padx=12, pady=(4, 4))
-        btn(srow, "Shortcuts...", lambda: ShortcutsDialog(self),
+        btn(srow, "Shortcuts...", lambda: self._single(ShortcutsDialog),
             tip_text="Key combos that work in every profile, like Ctrl+Alt+Down for a dimmer screen.").pack(side="left", fill="x", expand=True)
         btn(srow, "Brightness...", self.open_brightness,
             tip_text="Your monitors' real brightness: levels, presets and the 'normal' each screen goes back to.").pack(side="left", fill="x", expand=True, padx=(4, 0))
@@ -731,6 +737,11 @@ class App:
         self.autostart = tk.BooleanVar(value=self._autostart_on())
         tip(ttk.Checkbutton(left, text="Start with Windows (tray)", variable=self.autostart,
                         command=self._autostart_changed), 'Start KeyForge hidden in the tray when you sign in to Windows.').pack(fill="x", padx=12, pady=2)
+        btn(left, "Uninstall KeyForge...", self.uninstall, danger=True,
+            tip_text="Remove KeyForge from this PC: quits it, puts your screens back to normal brightness, removes "
+                     "'Start with Windows', the desktop shortcut and (if you say yes) the keyboard driver. "
+                     "Your bindings are kept."
+            ).pack(fill="x", padx=12, pady=(8, 2))
         self.dev_lbl = label(left, "", muted=True, font=FONT_S, wraplength=226)
         self.dev_lbl.pack(fill="x", padx=12, pady=(10, 4))
         self.fg_lbl = label(left, "", muted=True, font=FONT_S, wraplength=226)
@@ -983,23 +994,38 @@ class App:
             self.set_layer(lay)
         self.select_key(name)
 
+    def _ask_name(self, title, prompt, initial="", current=None):
+        """Ask for a profile name: trimmed, not blank, not already used. None = cancelled."""
+        while True:
+            name = simpledialog.askstring(title, prompt, initialvalue=initial, parent=self.root)
+            if name is None:
+                return None
+            name = name.strip()
+            taken = {p["name"].lower() for p in self.cfg["profiles"] if p["name"] != current}
+            if not name:
+                messagebox.showinfo(title, "The name can't be blank.", parent=self.root)
+            elif name.lower() in taken:
+                messagebox.showinfo(title, f"There's already a profile called \"{name}\".", parent=self.root)
+            else:
+                return name
+            initial = name
+
     def new_profile(self):
-        name = simpledialog.askstring("New profile", "Profile name (e.g. the game's name):", parent=self.root)
+        name = self._ask_name("New profile", "Profile name (e.g. the game's name):")
         if not name:
             return
-        self.cfg["profiles"].append(C.new_profile(name.strip()))
+        self.cfg["profiles"].append(C.new_profile(name))
         self.profile_i = len(self.cfg["profiles"]) - 1
         self.commit()
         self.refresh_profiles()
 
     def copy_profile(self):
         src = self.profile()
-        name = simpledialog.askstring("Copy profile", "Name for the copy:", initialvalue=src["name"] + " copy",
-                                      parent=self.root)
+        name = self._ask_name("Copy profile", "Name for the copy:", initial=src["name"] + " copy")
         if not name:
             return
         p = C.snapshot(src)
-        p["name"], p["apps"] = name.strip(), []
+        p["name"], p["apps"] = name, []
         self.cfg["profiles"].append(p)
         self.profile_i = len(self.cfg["profiles"]) - 1
         self.commit()
@@ -1028,11 +1054,11 @@ class App:
 
     def rename_profile(self):
         p = self.profile()
-        name = simpledialog.askstring("Rename profile", "New name:", initialvalue=p["name"], parent=self.root)
+        name = self._ask_name("Rename profile", "New name:", initial=p["name"], current=p["name"])
         if name:
             if self.cfg.get("pinned_profile") == p["name"]:
-                self.cfg["pinned_profile"] = name.strip()
-            p["name"] = name.strip()
+                self.cfg["pinned_profile"] = name
+            p["name"] = name
             self.commit()
             self.refresh_profiles()
 
@@ -1102,9 +1128,23 @@ class App:
         self.engine.capture_next = True
         self.key_sub.configure(text="Press a key on your keyboard...")
 
+    def _report_error(self, exc, val, tb):
+        """Window errors go to keyforge.log (there's no console to print them to)."""
+        import traceback
+        from .engine import log
+        log("window error:\n" + "".join(traceback.format_exception(exc, val, tb)))
+
+    def cancel_capture(self):
+        """Disarm any 'press a key' capture so it can't swallow a later keystroke."""
+        self.engine.capture_next = False
+        self.capture_target = None
+        self.shortcut_capture = None
+
     def select_key(self, name):
         if self.recording:
             self.stop_recording()
+        if self.capture_target in ("select", "remap"):
+            self.cancel_capture()
         self.selected = name
         self.err_lbl.configure(text="")
         self.redraw_keys()
@@ -1135,6 +1175,8 @@ class App:
     def _show_editor(self, t, b=None):
         if self.recording:
             self.stop_recording()
+        if self.capture_target == "remap":
+            self.cancel_capture()
         self._clear_editor()
         self.err_lbl.configure(text="")
         self.cur_type = t
@@ -1379,7 +1421,8 @@ class App:
             except ValueError:
                 raise ValueError("Gap between repeats must be a number of ms.")
             mode = {v: k for k, v in MACRO_MODES}[self.mode_box.get()]
-            return {"type": "macro", "steps": self.macro_steps, "mode": mode, "loop_delay_ms": gap}
+            return {"type": "macro", "steps": [dict(st) for st in self.macro_steps], "mode": mode,
+                    "loop_delay_ms": gap}
         raise ValueError("Unknown action")
 
     def save_binding(self):
@@ -1476,8 +1519,14 @@ class App:
                     pass
 
     def commit(self):
-        C.save(self.cfg)
-        self.engine.set_config(self.cfg)
+        self.engine.set_config(self.cfg)      # the engine always gets the change, even if the disk write fails
+        try:
+            C.save(self.cfg)
+        except OSError as ex:
+            from .engine import log
+            log(f"saving profiles.json failed: {ex}")
+            messagebox.showerror("KeyForge", f"Couldn't save your settings to profiles.json:\n{ex}\n\n"
+                                 "They're active now but will be lost when KeyForge closes.", parent=self.root)
 
     # ------------------------------------------------------------------ engine events
     def _poll(self):
@@ -1668,7 +1717,35 @@ class App:
         if self.brightness is None:
             messagebox.showinfo("KeyForge", "Brightness control isn't available.", parent=self.root)
             return
-        BrightnessDialog(self)
+        self._single(BrightnessDialog)
+
+    def _single(self, cls):
+        """Open a dialog, or bring the already-open one forward (two copies would fight)."""
+        w = self._dialogs.get(cls)
+        if w is not None and w.winfo_exists():
+            w.deiconify()
+            w.lift()
+            w.focus_force()
+            return w
+        w = cls(self)
+        self._dialogs[cls] = w
+        return w
+
+    def uninstall(self):
+        script = os.path.join(C.APP_DIR, "Uninstall.bat")
+        if not os.path.exists(script):
+            messagebox.showerror("KeyForge", f"Uninstall.bat is missing from {C.APP_DIR}.", parent=self.root)
+            return
+        if not messagebox.askyesno(
+                "Uninstall KeyForge",
+                "Uninstall KeyForge from this PC?\n\nA window will open to finish it: KeyForge quits, your screens go "
+                "back to normal brightness, 'Start with Windows' and the desktop shortcut are removed, and it asks "
+                "whether to remove the keyboard driver too.\n\nYour bindings (profiles.json) are kept.",
+                icon="warning", parent=self.root):
+            return
+        import subprocess
+        subprocess.Popen(["cmd", "/c", "start", "Uninstall KeyForge", script], cwd=C.APP_DIR)
+        self.quit()
 
     def toggle_bypass(self):
         self.engine.set_bypass(not self.engine.bypass)
@@ -1676,6 +1753,7 @@ class App:
     def hide(self):
         if self.recording:
             self.stop_recording()
+        self.cancel_capture()
         self.root.withdraw()
 
     def show(self):

@@ -118,17 +118,23 @@ class TrayIcon:
             hicon = user32.LoadImageW(None, self.icon_path, IMAGE_ICON, 0, 0, LR_LOADFROMFILE | LR_DEFAULTSIZE)
         if not hicon:
             hicon = user32.LoadIconW(None, ctypes.c_void_p(32512))  # IDI_APPLICATION
-        nid = self._nid()
-        nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP
-        nid.uCallbackMessage = WM_TRAY
-        nid.hIcon = hicon
-        nid.szTip = self.tip
-        shell32.Shell_NotifyIconW(NIM_ADD, ctypes.byref(nid))
+        self.hicon = hicon
+        user32.RegisterWindowMessageW.argtypes = [wintypes.LPCWSTR]
+        self.msg_taskbar_created = user32.RegisterWindowMessageW("TaskbarCreated")
+        self._add_icon()
 
         msg = wintypes.MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
             user32.TranslateMessage(ctypes.byref(msg))
             user32.DispatchMessageW(ctypes.byref(msg))
+
+    def _add_icon(self):
+        nid = self._nid()
+        nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP
+        nid.uCallbackMessage = WM_TRAY
+        nid.hIcon = self.hicon
+        nid.szTip = self.tip
+        shell32.Shell_NotifyIconW(NIM_ADD, ctypes.byref(nid))
 
     def _menu(self):
         menu = user32.CreatePopupMenu()
@@ -156,6 +162,9 @@ class TrayIcon:
                 choice = self._menu()
                 if choice:
                     self.events.put(choice)
+            return 0
+        if msg and msg == getattr(self, "msg_taskbar_created", None):
+            self._add_icon()                     # Explorer restarted: put the icon back
             return 0
         if msg == WM_CLOSE:
             shell32.Shell_NotifyIconW(NIM_DELETE, ctypes.byref(self._nid()))
