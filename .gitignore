@@ -1,0 +1,10 @@
+# per-PC settings and state (created on first run)
+profiles.json
+.profiles.*.json
+brightness.json
+brightness.json.tmp
+keyforge.log
+.show_request
+__pycache__/
+*.pyc
+driver/install_log.txt
